@@ -918,7 +918,13 @@ document.addEventListener('change',e=>{if(e.target.id==='sndsel'){S.settings.sou
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pq'&&e.target.value.trim())ACT.quickadd()});
 $('#fileSound').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>1.5e6)return toast('Clip too big — keep it under ~1 MB');
  const r=new FileReader();r.onload=()=>{const c={id:'c_'+uid(),name:f.name.replace(/\.[^.]+$/,'').slice(0,30),data:r.result};SOUNDLIB.push(c);if(!saveSounds()){SOUNDLIB.pop();return}S.settings.sound=c.id;save();if(AC)loadBufs();else ac();render();setTimeout(()=>schedule(0),400);syncSound()};r.readAsDataURL(f)});
-$('#fileRestore').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>{try{const p=JSON.parse(r.result);if(!p.settings||!Array.isArray(p.history))throw 0;S={...defaults(),...p,settings:{...defaults().settings,...p.settings},profile:{...defaults().profile,...(p.profile||{})}};if(!Array.isArray(S.weights))S.weights=[];save(true);applyTheme();UI.view='home';render();toast('Data imported')}catch(err){toast('That file is not a GymFlow export')}};r.readAsText(f)});
+async function importText(txt){let p;try{p=JSON.parse(txt);if(!p.settings||!Array.isArray(p.history))throw 0}catch(err){toast('That file is not a GymFlow export');return}
+ const n=p.history.length;if(!await confirmBox('Import this data?',`${n} workout${n===1?'':'s'} found. This replaces everything currently in GymFlow on this phone.`,'Import'))return;
+ if(S.active)skipRest();S={...defaults(),...p,settings:{...defaults().settings,...p.settings},profile:{...defaults().profile,...(p.profile||{})}};if(!Array.isArray(S.weights))S.weights=[];
+ save(true);applyTheme();UI.view='home';UI.wstep=1;render();window.scrollTo(0,0);toast('Data imported')}
+/* called by the Android app when a file is opened or shared into GymFlow */
+function nativeImport(b64){try{const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);importText(new TextDecoder().decode(u))}catch(e){toast('Could not read that file')}}
+$('#fileRestore').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=new FileReader();r.onload=()=>importText(r.result);r.readAsText(f)});
 setInterval(()=>{const el=$('#elapsed');if(el&&S.active)el.textContent=mmss(elapsed(S.active)/1000)},1000);
 setInterval(()=>{if(UI.view==='history'||UI.view==='hist')render()},6e4);
 

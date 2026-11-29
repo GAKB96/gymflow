@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private var pageReady = false
     private var pendingAlert = false
+    private var pendingImport: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     private val pickFile =
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
                         pendingAlert = false
                         js("nativeAlert()")
                     }
+                    pendingImport?.let { b -> pendingImport = null; root.postDelayed({ js("nativeImport('$b')") }, 400) }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -115,12 +117,14 @@ class MainActivity : ComponentActivity() {
 
         web.loadUrl("file:///android_asset/gymflow.html")
         handleAlertIntent(intent)
+        handleImportIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAlertIntent(intent)
+        handleImportIntent(intent)
     }
 
     override fun onResume() {
@@ -142,6 +146,28 @@ class MainActivity : ComponentActivity() {
 
     fun js(code: String) {
         runOnUiThread { if (::web.isInitialized) web.evaluateJavascript(code, null) }
+    }
+
+    /** A GymFlow export opened with or shared to the app: read it and let the page ask to import it. */
+    private fun handleImportIntent(i: Intent?) {
+        if (i == null || (i.action != Intent.ACTION_VIEW && i.action != Intent.ACTION_SEND)) return
+        try {
+            val bytes: ByteArray? = when {
+                i.action == Intent.ACTION_VIEW && i.data != null ->
+                    contentResolver.openInputStream(i.data!!)?.use { it.readBytes() }
+                i.action == Intent.ACTION_SEND -> {
+                    @Suppress("DEPRECATION")
+                    val u = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                    if (u != null) contentResolver.openInputStream(u)?.use { it.readBytes() }
+                    else i.getStringExtra(Intent.EXTRA_TEXT)?.toByteArray()
+                }
+                else -> null
+            }
+            i.action = Intent.ACTION_MAIN
+            if (bytes == null || bytes.isEmpty() || bytes.size > 20_000_000) return
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            if (pageReady) js("nativeImport('$b64')") else pendingImport = b64
+        } catch (e: Exception) { }
     }
 
     /** Opened by the rest-over alert: show over the lock screen and turn the screen on. */
