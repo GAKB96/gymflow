@@ -204,6 +204,12 @@ body.light .wtop{background:rgba(238,240,245,.7)}
 .fxdim{filter:blur(3px)!important;opacity:.14!important}
 .card.focus{transform:scale(1.05);box-shadow:0 20px 60px rgba(0,0,0,.6);z-index:6;position:relative}
 .card{transition:transform .3s ease,box-shadow .3s ease}
+.card[data-drag]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#reorder{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.82);touch-action:none;user-select:none;-webkit-user-select:none}
+.rtitle{position:absolute;left:0;right:0;text-align:center;color:#fff;font-size:13px;font-weight:700}
+.ritem{position:absolute;left:16px;right:16px;max-width:560px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:14px;background:#22232b;color:#fff;border:1px solid rgba(255,255,255,.12);transition:transform .15s ease;overflow:hidden}
+.ritem b{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ritem small{opacity:.6}.ritem .rn{width:18px;color:var(--accent);font-weight:900}
+.ritem.lift{transition:none;z-index:2;background:#31323d;border-color:var(--accent);box-shadow:0 12px 32px rgba(0,0,0,.6)}
 .setrow{position:relative}
 .setrow.frow>.num{opacity:0;transition:opacity .2s}
 .setrow.frow>.unit{opacity:0}
@@ -366,11 +372,21 @@ function todayDay(){if(S.pick){const d=allDays().find(x=>x.id===S.pick);if(d)ret
 function dayPlan(d,lvl=S.settings.level,int=S.settings.intensity){
  if(lvl==='custom')return d.ex.map(id=>({id,sets:d.sets||3,target:id==='plank'?'30-45':'8-12'}));
  const P=PROGRAMS[lvl];return d.ex.slice(0,P.counts[int]).map(id=>({id,sets:P.sets[int],target:id==='plank'?'30-45':(EX[id].c?P.repsC:P.reps)}))}
+/* Order a day by how it was done last time: done exercises first (in the order you did them), the rest below */
+function planFor(d,lvl=S.settings.level,int=S.settings.intensity){const base=dayPlan(d,lvl,int);let last=null;
+ for(let i=S.history.length-1;i>=0;i--){const h=S.history[i];if(h.level===lvl&&h.dayId===d.id&&countDone(h)){last=h;break}}
+ if(!last)return base;const left=base.slice(),done=[],skipped=[];
+ last.ex.forEach((e,i)=>{const k=left.findIndex(p=>p.id===e.id);let p;
+  if(k>=0)p=left.splice(k,1)[0];
+  else if(!base.some(q=>q.id===e.id)&&(e.x||(lvl!=='custom'&&!d.ex.includes(e.id))))p={id:e.id,sets:e.sets.length||3,target:e.target,x:true};
+  else return;
+  const ticked=e.sets.filter(x=>x.d);if(ticked.length)done.push({p,i,t:Math.min(...ticked.map(x=>x.t||Number.MAX_SAFE_INTEGER))});else skipped.push(p)});
+ done.sort((a,b)=>a.t-b.t||a.i-b.i);return done.map(x=>x.p).concat(skipped,left)}
 function lastSets(id){for(let i=S.history.length-1;i>=0;i--){const e=S.history[i].ex.find(x=>x.id===id&&x.sets.some(s=>s.d));if(e)return e.sets.filter(s=>s.d)}return null}
 function mkEx(id,n,target){const last=lastSets(id),sets=[],U=S.settings.unit;const top=last&&last.length?topSet(last).s:null;
  for(let i=0;i<n;i++){const wv=top&&parseFloat(top.w)>0?String(Math.round(conv(top.w,top.u,U)*10)/10):'';sets.push({w:wv,u:U,r:top&&top.r?String(top.r):'',p:'',d:false})}
  return{id,name:exName(id),m:exInfo(id).m,target,sets}}
-function buildWorkout(d){return{id:uid(),level:S.settings.level,intensity:S.settings.intensity,dayId:d.id,dayName:d.name,sub:d.sub||'',start:Date.now(),end:null,ex:dayPlan(d).map(p=>mkEx(p.id,p.sets,p.target))}}
+function buildWorkout(d){return{id:uid(),level:S.settings.level,intensity:S.settings.intensity,dayId:d.id,dayName:d.name,sub:d.sub||'',start:Date.now(),end:null,ex:planFor(d).map(p=>{const e=mkEx(p.id,p.sets,p.target);if(p.x)e.x=true;return e})}}
 const countSets=w=>w.ex.reduce((a,e)=>a+e.sets.length,0);
 const countDone=w=>w.ex.reduce((a,e)=>a+e.sets.filter(s=>s.d).length,0);
 const volume=(w,u=S.settings.unit)=>w.ex.reduce((a,e)=>a+e.sets.filter(s=>s.d).reduce((b,s)=>b+conv(s.w,s.u,u)*(parseFloat(s.r)||0),0),0);
@@ -642,7 +658,7 @@ function renderHome(){const s=S.settings,now=new Date(),lvl=s.level;
   <div class="hsub">${countDone(w)}/${countSets(w)} sets done · ${fmtDur(elapsed(w))} so far</div><div class="hbtns"><button class="hbtn" data-act="resume">Resume workout</button></div></div>`}
  else{const d=todayDay();
   if(!d)hero=`<div class="hero"><div class="hdate">${dateStr}</div><div class="hlabel">Custom (Pro)</div><div class="htitle">Blank slate</div><div class="hsub">Build your own days with quick-add exercises.</div><div class="hbtns"><button class="hbtn" data-act="newday">+ Create a day</button><button class="hbtn alt" data-act="quickstart">Empty workout</button></div></div>`;
-  else{const plan=dayPlan(d),sets=plan.reduce((a,p)=>a+p.sets,0),est=Math.round(sets*(s.rest+45)/60),ms=[...new Set(plan.map(p=>exInfo(p.id).m))];
+  else{const plan=planFor(d),sets=plan.reduce((a,p)=>a+p.sets,0),est=Math.round(sets*(s.rest+45)/60),ms=[...new Set(plan.map(p=>exInfo(p.id).m))];
    const di=rotation().findIndex(x=>x.id===d.id);hero=`<div class="hero"><div class="hdate">${dateStr}</div><div class="hlabel">${di>=0?'Day '+(di+1)+' · ':''}${S.pick?'Selected':(S.due&&S.due>day0()?'Rest day · next up '+fmtDate(S.due):"Today's workout")}</div>
    <div class="htitle">${esc(d.name)}</div><div class="hsub">${esc(d.sub)} · ${plan.length} exercises · ${sets} sets · ~${est} min</div>
    <div class="chips">${ms.map(m=>`<span>${m}</span>`).join('')}</div>
@@ -657,7 +673,7 @@ function renderHome(){const s=S.settings,now=new Date(),lvl=s.level;
  const rot=rotation(),td=S.active?null:todayDay(),wkIds=new Set(wk.map(h=>h.dayId));
  let prog=`<div class="card"><div class="row"><b class="sp">Your plan</b><span class="small muted">${lvl==='custom'?'Custom':PROGRAMS[lvl].name+' · '+s.intensity[0].toUpperCase()+s.intensity.slice(1)}</span></div>`;
  if(!rot.length)prog+=`<div class="small muted" style="margin:8px 0">No days yet.</div><div class="exfoot"><button class="ghost" data-act="newday">+ Create a day</button></div>`;
- else prog+=rot.map((d,i)=>{const pl=dayPlan(d),done=wkIds.has(d.id);return `<button class="dayrow" data-act="pickday" data-id="${d.id}"><div class="dnum">Day<b>${i+1}</b></div><div class="sp"><b>${esc(d.name)}</b><span class="small muted">${esc(d.sub)} · ${pl.length} exercises · ${pl.reduce((x,q)=>x+q.sets,0)} sets</span><span class="exlist">${pl.map(q=>esc(exName(q.id))).join(' · ')||'No exercises yet'}</span></div>${td&&td.id===d.id?'<span class="badge">Today</span>':(done?'<span class="badge soft">Done ✓</span>':'')}</button>`}).join('');
+ else prog+=rot.map((d,i)=>{const pl=planFor(d),done=wkIds.has(d.id);return `<button class="dayrow" data-act="pickday" data-id="${d.id}"><div class="dnum">Day<b>${i+1}</b></div><div class="sp"><b>${esc(d.name)}</b><span class="small muted">${esc(d.sub)} · ${pl.length} exercises · ${pl.reduce((x,q)=>x+q.sets,0)} sets</span><span class="exlist">${pl.map(q=>esc(exName(q.id))).join(' · ')||'No exercises yet'}</span></div>${td&&td.id===d.id?'<span class="badge">Today</span>':(done?'<span class="badge soft">Done ✓</span>':'')}</button>`}).join('');
  prog+=`<div class="small muted" style="margin-top:10px">Tap a day to do it today. Change your plan in Settings.</div></div>`;
  const missCard=mi?`<div class="card miss"><b>Missed ${mi.n>1?mi.n+' workouts':'workout'}: ${mi.names.map(esc).join(', ')}</b><div class="small muted" style="margin-top:4px">${mi.n>1?'First one was':'It was'} due ${fmtDate(mi.first)}. Continue picks up where you left off and shifts the rest of the plan. Skip moves on to ${esc(mi.skipTo)}.</div>
  <div class="exfoot"><button class="btn sp" data-act="mcont">Continue from ${esc(mi.cont)}</button><button class="btn2" data-act="mskip">Skip</button></div></div>`:'';
@@ -673,7 +689,7 @@ function exNote(id){const last=lastSets(id);if(!last||!last.length)return '';let
  return `<div class="exnote">${t}</div>`}
 function exCards(w,key,ed){return exCardList(w,key,ed).join('')}
 function exCardList(w,key,ed){return w.ex.map((e,ei)=>{const n=e.sets.length,dn=e.sets.filter(s=>s.d).length;const at=`data-w="${key}" data-e="${ei}"`;
- return `<div class="card ex ${n&&dn===n?'complete':''}"><div class="exhead"><div class="sp"><div class="exname">${esc(e.name)}</div><div class="exsub">${esc(e.m)} · ${n} × ${esc(e.target)} ${e.id==='plank'?'sec':'reps'} · ${dn}/${n} done</div></div>
+ return `<div class="card ex ${n&&dn===n?'complete':''}" ${ed?`data-drag="${key}" data-i="${ei}"`:''}><div class="exhead"><div class="sp"><div class="exname">${esc(e.name)}</div><div class="exsub">${esc(e.m)} · ${n} × ${esc(e.target)} ${e.id==='plank'?'sec':'reps'} · ${dn}/${n} done</div></div>
  ${ed?`<button class="icon" data-act="exmenu" ${at}>⋯</button>`:''}</div>
  <div class="setrow head"><span>✓</span><span>Set</span><span>Weight</span><span></span><span>${e.id==='plank'?'Sec':'Reps'}</span><span></span></div>
  ${e.sets.map((s,si)=>{const a=`${at} data-s="${si}"`,cur=e.sets.findIndex(x=>!x.d),ev=ed&&(key!=='A'||si===cur),lk=key==='A'&&ed&&!s.d&&si>cur;return `<div class="setrow ${s.d?'done':''} ${lk?'locked':''}">
@@ -689,7 +705,7 @@ function renderWorkout(){const w=S.active;if(!w){UI.view='home';return renderHom
  return `<div class="wtop"><button class="icon" data-act="nav" data-v="home" aria-label="Back">‹</button><div class="sp"><div class="t">${esc(w.dayName)}</div><div class="small muted">${countDone(w)}/${countSets(w)} sets</div></div>
   <button class="icon" data-act="dimnow" aria-label="Dim screen" title="Dim screen">◐</button><button class="btn" data-act="finish">Finish</button></div>
   ${splitCards(exCardList(w,'A',true),`<div class="exfoot"><button class="ghost" data-act="addex">+ Add exercise</button></div>
-  <div class="small muted" style="text-align:center;margin-top:14px">Rest timer: ${mmss(S.settings.rest)} · starts when you tick a set</div>`)}`}
+  <div class="small muted" style="text-align:center;margin-top:14px">Rest timer: ${mmss(S.settings.rest)} · starts when you tick a set<br>Hold an exercise card and drag to reorder</div>`)}`}
 
 function renderHistory(){if(!S.history.length)return `<h1>History</h1><div class="empty">Finished workouts show up here.<br>You can edit them for 24 hours, then they lock.</div>`;
  let h='<h1>History</h1>',cur='';
@@ -768,6 +784,35 @@ function renderDayEdit(){const d=S.customDays.find(x=>x.id===UI.dayEdit);if(!d){
  <div class="card">${d.ex.length?d.ex.map((id,i)=>`<div class="row" style="padding:6px 0"><span class="sp"><b>${esc(exName(id))}</b> <span class="small muted">${exInfo(id).m}</span></span><button class="icon" data-act="daymv" data-i="${i}" data-d="-1">↑</button><button class="icon" data-act="daymv" data-i="${i}" data-d="1">↓</button><button class="icon" data-act="dayrm" data-i="${i}">✕</button></div>`).join(''):'<div class="small muted">No exercises yet.</div>'}
  <div class="exfoot"><button class="ghost" data-act="dayaddex">+ Add exercise</button></div></div>
  <div class="exfoot"><button class="ghost" style="color:var(--danger)" data-act="delday">Delete this day</button></div>`}
+
+/* ---------- hold and drag to reorder ---------- */
+let DR=null,holdT=0,holdAt=null;
+function dragCancelHold(){clearTimeout(holdT);holdAt=null}
+function dragDown(target,x,y){dragCancelHold();if(DR||WH||PK||dimmed||target.closest('button,input,select,a,.setrow,.wpick'))return;
+ const card=target.closest('.card[data-drag]');if(!card)return;holdAt={x,y};holdT=setTimeout(()=>dragStart(card.dataset.drag,+card.dataset.i,y),350)}
+function dragStart(key,from,y){holdAt=null;const w=getW(key);if(!w||!editable(w)||w.ex.length<2)return;
+ const n=w.ex.length,h=Math.min(62,Math.floor((innerHeight-130)/n)),top=Math.max(70,Math.min(y-from*h-h/2,innerHeight-n*h-30));
+ const ov=document.createElement('div');ov.id='reorder';
+ ov.innerHTML=`<div class="rtitle" style="top:${top-40}px">Drag to reorder · lift to drop</div>`+w.ex.map((e,i)=>`<div class="ritem ${i===from?'lift':''}" style="top:${top}px;height:${h-6}px;transform:translateY(${i*h}px)"><span class="rn"></span><b>${esc(e.name)}</b><small>${e.sets.filter(s=>s.d).length}/${e.sets.length}</small><span>≡</span></div>`).join('');
+ document.body.appendChild(ov);const rows=[...ov.querySelectorAll('.ritem')];
+ DR={key,w,from,to:from,n,h,top,ov,rows,grab:y-(top+from*h)};dragLay(y);
+ if(S.settings.vibrate&&navigator.vibrate)try{navigator.vibrate(30)}catch(e){}}
+function dragLay(y){const D=DR,pos=Math.max(0,Math.min((D.n-1)*D.h,y-D.grab-D.top));D.to=Math.round(pos/D.h);
+ const order=D.rows.map((_,i)=>i).filter(i=>i!==D.from);order.splice(D.to,0,D.from);
+ order.forEach((i,slot)=>{const r=D.rows[i];r.querySelector('.rn').textContent=slot+1;r.style.transform=`translateY(${i===D.from?pos:slot*D.h}px)`})}
+function dragEnd(commit){dragCancelHold();const D=DR;if(!D)return;DR=null;D.ov.remove();TAPLOCK=Date.now()+350;
+ if(!commit||D.to===D.from||getW(D.key)!==D.w)return;
+ const ex=D.w.ex,cur=ex[D.w.cur||0];ex.splice(D.to,0,ex.splice(D.from,1)[0]);if(D.w.cur!=null&&cur)D.w.cur=ex.indexOf(cur);
+ save(true);const y=window.scrollY;render();window.scrollTo(0,y)}
+function dragMove(x,y,ev){if(DR){ev.preventDefault();dragLay(y)}else if(holdAt&&Math.hypot(x-holdAt.x,y-holdAt.y)>10)dragCancelHold()}
+document.addEventListener('touchstart',e=>{if(e.touches.length>1)return dragEnd(false);const t=e.touches[0];dragDown(e.target,t.clientX,t.clientY)},{passive:true});
+document.addEventListener('touchmove',e=>{const t=e.touches[0];dragMove(t.clientX,t.clientY,e)},{passive:false});
+document.addEventListener('touchend',e=>{if(DR)e.preventDefault();dragEnd(true)},{passive:false});
+document.addEventListener('touchcancel',()=>dragEnd(false));
+document.addEventListener('mousedown',e=>{if(e.button===0)dragDown(e.target,e.clientX,e.clientY)});
+document.addEventListener('mousemove',e=>dragMove(e.clientX,e.clientY,e));
+document.addEventListener('mouseup',()=>dragEnd(true));
+document.addEventListener('contextmenu',e=>{if(DR||e.target.closest('.card[data-drag]'))e.preventDefault()});
 
 /* ---------- actions ---------- */
 function startWorkout(d){S.active=d?buildWorkout(d):{id:uid(),level:S.settings.level,intensity:S.settings.intensity,dayId:null,dayName:'Quick workout',sub:'',start:Date.now(),end:null,ex:[]};S.pick=null;save(true);nat('workoutStart',S.active.dayName,S.active.start);UI.view='workout';render();wantAwake();window.scrollTo(0,0)}
@@ -854,7 +899,7 @@ const ACT={
  check:b=>{const w=getW(b.dataset.w),e=w.ex[b.dataset.e],si=+b.dataset.s,s=e.sets[si];if(!canToggle(e,si))return;
   if(!s.d){const noW=!BW.has(e.id)&&!(parseFloat(s.w)>0),noR=!(parseFloat(s.r)>0);
    if(noW||noR)return toast(noW&&noR?'Enter weight and reps first':noW?'Enter the weight first':(e.id==='plank'?'Enter the seconds first':'Enter the reps first'))}
-  s.d=!s.d;if(b.dataset.w==='A'&&s.d)w.cur=+b.dataset.e;save();render();if(b.dataset.w==='A'){if(s.d)startRest(S.settings.rest);else skipRest()}},
+  s.d=!s.d;if(b.dataset.w==='A'&&s.d)s.t=Date.now();else delete s.t;if(b.dataset.w==='A'&&s.d)w.cur=+b.dataset.e;save();render();if(b.dataset.w==='A'){if(s.d)startRest(S.settings.rest);else skipRest()}},
  addset:b=>{const w=getW(b.dataset.w),e=w.ex[b.dataset.e],l=e.sets[e.sets.length-1];e.sets.push({w:l?l.w:'',u:S.settings.unit,r:l?l.r:'',p:'',d:false});save();render()},
  delset:b=>{const w=getW(b.dataset.w),e=w.ex[b.dataset.e];e.sets.splice(b.dataset.s,1);save();render()},
  exmenu:b=>{const k=b.dataset.w,ei=b.dataset.e,e=getW(k).ex[ei];openModal(`<div class="mhead"><b>${esc(e.name)}</b><button class="icon" data-act="mclose">✕</button></div>
@@ -865,7 +910,7 @@ const ACT={
  rename:b=>{const w=getW(b.dataset.w),e=w.ex[b.dataset.e],n=$('#rn').value.trim();if(n){S.names[e.id]=n;e.name=n;if(S.active)S.active.ex.forEach(x=>{if(x.id===e.id)x.name=n})}save();closeModal();render()},
  exmv:b=>{const w=getW(b.dataset.w),i=+b.dataset.e,j=i+ +b.dataset.d;if(j>=0&&j<w.ex.length){[w.ex[i],w.ex[j]]=[w.ex[j],w.ex[i]]}save();closeModal();render()},
  exrm:b=>{getW(b.dataset.w).ex.splice(b.dataset.e,1);save();closeModal();render()},
- addex:()=>pickExercise(id=>{S.active.ex.push(mkEx(id,S.active.level==='custom'||!PROGRAMS[S.active.level]?3:PROGRAMS[S.active.level].sets[S.active.intensity],EX[id]&&EX[id].c?'6-10':'8-12'));save();render()}),
+ addex:()=>pickExercise(id=>{S.active.ex.push({...mkEx(id,S.active.level==='custom'||!PROGRAMS[S.active.level]?3:PROGRAMS[S.active.level].sets[S.active.intensity],EX[id]&&EX[id].c?'6-10':'8-12'),x:true});save();render()}),
  histaddex:()=>pickExercise(id=>{const w=S.history.find(h=>h.id===UI.hist);if(w&&editable(w)){w.ex.push(mkEx(id,3,'8-12'));save();render()}}),
  pickex:b=>{const cb=PICK_CB;closeModal();cb&&cb(b.dataset.id)},
  quickadd:()=>{const n=$('#pq').value.trim();if(!n)return;const c={id:'cx_'+uid(),n,m:$('#pm').value};S.customEx.push(c);save();const cb=PICK_CB;closeModal();cb&&cb(c.id)},
