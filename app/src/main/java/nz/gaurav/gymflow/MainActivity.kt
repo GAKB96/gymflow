@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(bg)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // Keep the native app at its fitted layout scale; allow ordinary scrolling.
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = true
             addJavascriptInterface(Bridge(), "Android")
